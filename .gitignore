@@ -1,0 +1,21 @@
+# CatBoost training logs
+catboost_info/
+**/catboost_info/
+
+# VS Code personal settings
+.vscode/
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints/
+
+# Python cache & environments
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.venv/
+.env
+
+# OS generated files
+Thumbs.db
+.DS_Store
