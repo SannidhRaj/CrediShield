@@ -1,19 +1,3 @@
-"""
-CreditShield | Credit Risk Assessment & Default Prediction System
-=================================================================
-Explainable credit-default scoring (stacking ensemble + SHAP) with:
-  * Single-applicant assessment with an explainable risk-driver chart
-  * Batch portfolio scoring from CSV (vectorised, cached)
-  * Responsive layout for mobile, tablet and desktop
-
-Run locally:
-    streamlit run app.py
-
-Expected project layout:
-    app.py
-    models/champion_model.joblib
-"""
-
 from __future__ import annotations
 
 import io
@@ -252,7 +236,7 @@ max-height:208px!important;overflow-y:auto!important}
 </style>
 """
 
-# Copy protection (CSS part): no text selection except inside input fields.
+
 LOCK_CSS = """
 <style>
 .stApp,.stApp *{-webkit-user-select:none;user-select:none}
@@ -262,7 +246,7 @@ LOCK_CSS = """
 </style>
 """
 
-# Copy protection (JS part): block copy/cut/right-click/drag outside input fields.
+
 LOCK_JS = """
 (function () {
   const doc = window.parent.document;
