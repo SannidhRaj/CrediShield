@@ -5,6 +5,9 @@
 [![LightGBM](https://img.shields.io/badge/LightGBM-4.3%2B-2E8B57)](https://lightgbm.readthedocs.io/)
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.35%2B-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io/)
 [![SHAP](https://img.shields.io/badge/Explainability-SHAP-6A5ACD)](https://shap.readthedocs.io/)
+[![Live App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://APNA-STREAMLIT-URL.streamlit.app)
+
+**Live Dashboard:** [Launch CreditShield Web App](https://APNA-STREAMLIT-URL.streamlit.app)
 
 **CreditShield** is an end-to-end Machine Learning credit underwriting and default prediction system built on the **Default of Credit Card Clients Dataset** ($30,000$ records). The pipeline covers data auditing, exploratory analysis, domain feature engineering ($36$ engineered features), benchmarking across $11$ individual classifiers and ensemble architectures, probability calibration, SHAP explainability, and a custom-themed **Streamlit** web application (`app.py`).
 
