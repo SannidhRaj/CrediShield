@@ -1,11 +1,13 @@
 # Place this file at:  <project>/.streamlit/config.toml
 [theme]
 base = "light"
-primaryColor = "#0F6B6B"
-backgroundColor = "#F3F5F8"
+primaryColor = "#0D9488"
+backgroundColor = "#F1F5FF"
 secondaryBackgroundColor = "#FFFFFF"
-textColor = "#0B1F33"
-font = "sans serif"
+textColor = "#061B3A"
+borderColor = "#DCE5F2"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400..700&display=swap"
+headingFont = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@500..700&display=swap"
 
 [client]
 toolbarMode = "minimal"   # Hides the Deploy button and developer toolbar
