@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+import hashlib
 import html
 import io
 import os
 import textwrap
 import warnings
 from dataclasses import dataclass
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import joblib
 from matplotlib import font_manager
@@ -50,6 +52,15 @@ DEFAULT_THRESHOLD = 0.59      # Used when the artifact does not carry a threshol
 WATCHLIST_THRESHOLD = 0.35    # Lower bound of the "Moderate Watchlist" band
 TOP_N_DRIVERS = 10            # Number of SHAP drivers shown in the chart
 PREVIEW_ROWS = 50             # Rows shown in the batch preview table
+
+# Display timezone & timestamp formatting (Indian Standard Time)
+IST_TIMEZONE_NAME = "Asia/Kolkata"
+try:
+    IST_TZ = ZoneInfo(IST_TIMEZONE_NAME)
+except ZoneInfoNotFoundError:
+    IST_TZ = timezone(timedelta(hours=5, minutes=30), name="IST")
+DATE_FORMAT_IST = "%d/%m/%Y"
+TIME_FORMAT_IST = "%I:%M:%S %p"
 
 # Raw input columns (UCI credit-card default schema).
 PAY_STATUS_COLS = ["PAY_0", "PAY_2", "PAY_3", "PAY_4", "PAY_5", "PAY_6"]
@@ -697,6 +708,55 @@ def compute_shap_drivers(feature_df: pd.DataFrame) -> pd.DataFrame | None:
     )
 
 
+def get_ist_now() -> datetime:
+    """Return the current timestamp converted from UTC to Asia/Kolkata (IST)."""
+    return datetime.now(timezone.utc).astimezone(IST_TZ)
+
+
+def to_ist_datetime(value: datetime | str | int | float | None = None) -> datetime:
+    """
+    Convert a backend timestamp into Asia/Kolkata (IST, UTC+05:30).
+
+    Naive datetimes and timezone-less ISO strings are treated as UTC before
+    converting to IST so cloud/UTC servers never display UTC directly.
+    """
+    if value is None:
+        return get_ist_now()
+    if isinstance(value, (int, float)):
+        return datetime.fromtimestamp(value, tz=timezone.utc).astimezone(IST_TZ)
+    if isinstance(value, str):
+        raw = value.strip()
+        if raw.endswith("Z"):
+            raw = f"{raw[:-1]}+00:00"
+        dt = datetime.fromisoformat(raw)
+    elif isinstance(value, datetime):
+        dt = value
+    else:
+        raise TypeError(f"Unsupported timestamp type: {type(value).__name__}")
+
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(IST_TZ)
+
+
+def format_ist_timestamp(
+    value: datetime | str | int | float | None = None,
+    *,
+    include_tz: bool = True,
+) -> str:
+    """Format a timestamp consistently in IST as DD/MM/YYYY with 12-hour AM/PM time."""
+    ist_dt = to_ist_datetime(value)
+    formatted = f"{ist_dt:{DATE_FORMAT_IST}}\u00a0 \u00a0{ist_dt:{TIME_FORMAT_IST}}"
+    return f"{formatted} IST" if include_tz else formatted
+
+
+def resolve_evaluation_timestamp(last_eval: dict) -> str:
+    """Convert an evaluation record's backend timestamp to formatted IST."""
+    if "evaluated_at" in last_eval:
+        return format_ist_timestamp(last_eval["evaluated_at"])
+    return str(last_eval.get("timestamp", format_ist_timestamp()))
+
+
 def evaluate_applicant(inputs: dict, profile_source: str) -> dict:
     """Run fresh, uncached prediction + SHAP attribution on the latest inputs."""
     raw_record = inputs_to_raw_record(inputs)
@@ -709,8 +769,8 @@ def evaluate_applicant(inputs: dict, profile_source: str) -> dict:
     snapshot = unscaled.iloc[0]
     shap_top = compute_shap_drivers(feature_df)
 
-    now = datetime.now()
-    timestamp = f"{now:%Y-%m-%d}\u00a0 \u00a0{now:%I:%M:%S %p}"
+    evaluated_at = datetime.now(timezone.utc)
+    timestamp = format_ist_timestamp(evaluated_at)
 
     return {
         "inputs": dict(inputs),
@@ -723,6 +783,7 @@ def evaluate_applicant(inputs: dict, profile_source: str) -> dict:
             "worst_delay": max(int(snapshot["MAX_DELAY_STATUS"]), 0),
         },
         "shap_top": shap_top,
+        "evaluated_at": evaluated_at,
         "timestamp": timestamp,
         "profile_source": profile_source,
     }
@@ -878,6 +939,7 @@ def init_session_state() -> None:
     st.session_state.setdefault("selected_sample", None)
     st.session_state.setdefault("last_evaluation", None)
     st.session_state.setdefault("eval_count", 0)
+    st.session_state.setdefault("batch_scored_meta", None)
 
 
 def collect_current_inputs() -> dict:
@@ -1008,7 +1070,7 @@ def build_status_banner_html(
 
     if mode == "success" and last_eval is not None:
         summary = summarize_inputs_line(last_eval["inputs"])
-        ts = html.escape(last_eval["timestamp"])
+        ts = html.escape(resolve_evaluation_timestamp(last_eval))
         return (
             '<div class="cs-status-banner success">'
             '<div class="cs-status-main">'
@@ -1023,7 +1085,7 @@ def build_status_banner_html(
         )
 
     if mode == "stale" and last_eval is not None:
-        ts = html.escape(last_eval["timestamp"])
+        ts = html.escape(resolve_evaluation_timestamp(last_eval))
         return (
             '<div class="cs-status-banner stale">'
             '<div class="cs-status-main">'
@@ -1235,14 +1297,22 @@ def render_shap_explanation(top: pd.DataFrame | None) -> None:
     st.caption("Red bars increase default risk; blue bars reduce it.")
 
 
-def render_batch_results(scored: pd.DataFrame, invalid_rows: int) -> None:
+def render_batch_results(
+    scored: pd.DataFrame,
+    invalid_rows: int,
+    *,
+    scored_at: datetime | None = None,
+) -> None:
     """Show summary metrics, distribution chart, preview table and download button."""
     total = len(scored)
     counts = scored["Risk_Classification"].value_counts().reindex(TIER_ORDER, fill_value=0)
     high = int(counts[TIER_HIGH.name])
     moderate = int(counts[TIER_MODERATE.name])
+    scored_ts = format_ist_timestamp(scored_at)
 
-    st.caption(f"Loaded {total:,} records across {scored.shape[1] - 2} columns.")
+    st.caption(
+        f"Loaded {total:,} records across {scored.shape[1] - 2} columns • Scored: {scored_ts}"
+    )
     if invalid_rows:
         st.warning(
             f"{invalid_rows:,} row(s) contained missing or non-numeric values. "
@@ -1478,22 +1548,23 @@ if tab_single.open:
                 unsafe_allow_html=True,
             )
 
+            eval_timestamp = resolve_evaluation_timestamp(last_eval)
             st.divider()
             if is_stale:
                 st.warning(
-                    f"Applicant inputs changed after the {last_eval['timestamp']} evaluation. "
+                    f"Applicant inputs changed after the {eval_timestamp} evaluation. "
                     "The results below are outdated — click **Evaluate Default Risk** above to score the latest inputs.",
                     icon=":material/warning:",
                 )
             else:
                 st.success(
-                    f"✓ Credit Risk Evaluation Completed Successfully at **{last_eval['timestamp']}** "
+                    f"✓ Credit Risk Evaluation Completed Successfully at **{eval_timestamp}** "
                     f"(Evaluation #{eval_count}).",
                 )
 
             render_evaluation_header(
                 eval_count=eval_count,
-                timestamp=last_eval["timestamp"],
+                timestamp=eval_timestamp,
                 is_stale=is_stale,
             )
 
@@ -1504,7 +1575,7 @@ if tab_single.open:
                 render_decision_card(
                     last_eval["prob"],
                     last_eval["tier"],
-                    timestamp=last_eval["timestamp"],
+                    timestamp=eval_timestamp,
                     eval_count=eval_count,
                     is_stale=is_stale,
                 )
@@ -1572,13 +1643,23 @@ if tab_batch.open:
 
         if uploaded_file is not None:
             try:
-                scored_df, invalid_row_count = score_portfolio(uploaded_file.getvalue())
+                file_bytes = uploaded_file.getvalue()
+                file_digest = hashlib.sha256(file_bytes).hexdigest()
+                scored_df, invalid_row_count = score_portfolio(file_bytes)
             except ValueError as exc:  # Validation problems with a clear message
                 st.error(str(exc))
             except Exception as exc:   # Unreadable or corrupt file
                 st.error(f"The file could not be processed: {exc}")
             else:
-                render_batch_results(scored_df, invalid_row_count)
+                batch_meta = st.session_state.get("batch_scored_meta")
+                if not batch_meta or batch_meta.get("digest") != file_digest:
+                    batch_meta = {"digest": file_digest, "scored_at": datetime.now(timezone.utc)}
+                    st.session_state["batch_scored_meta"] = batch_meta
+                render_batch_results(
+                    scored_df,
+                    invalid_row_count,
+                    scored_at=batch_meta["scored_at"],
+                )
 
 # -----------------------------------------------------------------------------
 # Footer
