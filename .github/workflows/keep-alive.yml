@@ -1,0 +1,33 @@
+# Workflow name displayed in the GitHub Actions tab
+name: Keep Streamlit App Awake
+
+# Triggers for running this workflow
+on:
+  schedule:
+    # Runs automatically every 12 hours (at minute 0 past every 12th hour, UTC)
+    - cron: '0 */12 * * *'
+  # Allows you to trigger this workflow manually from the Actions tab
+  workflow_dispatch:
+
+jobs:
+  ping:
+    # Uses the latest Ubuntu virtual machine provided by GitHub
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Wake up Streamlit app
+        run: |
+          # Replace this URL with your deployed Streamlit app link
+          APP_URL="https://credishield-risk.streamlit.app/"
+
+          # Sends a silent HTTP request, follows redirects (-L), discards the body,
+          # and prints only the resulting HTTP status code (e.g., 200)
+          STATUS=$(curl -s -L -o /dev/null -w "%{http_code}" "$APP_URL")
+
+          echo "Pinged $APP_URL -> HTTP Status: $STATUS"
+
+          # Fails the job if the app does not return a healthy 200 response
+          if [ "$STATUS" -ne 200 ]; then
+            echo "Warning: App returned non-200 status code."
+            exit 1
+          fi
