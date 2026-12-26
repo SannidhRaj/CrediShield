@@ -1,33 +1,51 @@
 # Workflow name displayed in the GitHub Actions tab
 name: Keep Streamlit App Awake
 
-# Triggers for running this workflow
 on:
   schedule:
-    # Runs automatically every 12 hours (at minute 0 past every 12th hour, UTC)
+    # Runs automatically every 12 hours (UTC)
     - cron: '0 */12 * * *'
-  # Allows you to trigger this workflow manually from the Actions tab
+  # Allows manual testing from the Actions tab
   workflow_dispatch:
 
 jobs:
-  ping:
-    # Uses the latest Ubuntu virtual machine provided by GitHub
+  wake-up:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Wake up Streamlit app
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Playwright and Chromium
         run: |
-          # Replace this URL with your deployed Streamlit app link
-          APP_URL="https://credishield-risk.streamlit.app/"
+          pip install playwright
+          playwright install chromium
+          playwright install-deps chromium
 
-          # Sends a silent HTTP request, follows redirects (-L), discards the body,
-          # and prints only the resulting HTTP status code (e.g., 200)
-          STATUS=$(curl -s -L -o /dev/null -w "%{http_code}" "$APP_URL")
+      - name: Open Streamlit app and wake if sleeping
+        run: |
+          python -c "
+          from playwright.sync_api import sync_playwright
 
-          echo "Pinged $APP_URL -> HTTP Status: $STATUS"
+        
+          url = 'https://credishield-risk.streamlit.app/'
 
-          # Fails the job if the app does not return a healthy 200 response
-          if [ "$STATUS" -ne 200 ]; then
-            echo "Warning: App returned non-200 status code."
-            exit 1
-          fi
+          with sync_playwright() as p:
+              browser = p.chromium.launch(headless=True)
+              page = browser.new_page()
+              page.goto(url, wait_until='networkidle', timeout=60000)
+
+              # Check if the Streamlit 'wake up' button is visible and click it
+              wake_button = page.locator(\"button:has-text('Yes, get this app back up!')\")
+              if wake_button.count() > 0 and wake_button.first.is_visible():
+                  print('App was sleeping! Clicking wake-up button...')
+                  wake_button.first.click()
+                  page.wait_for_timeout(15000)
+              else:
+                  print('App is already awake!')
+
+              print('Successfully visited:', page.url)
+              browser.close()
+          "
